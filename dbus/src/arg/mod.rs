@@ -112,7 +112,6 @@ impl Clone for OwnedFd {
 }
 
 
-#[derive(Clone, Copy)]
 /// Helper struct for appending one or more arguments to a Message.
 pub struct IterAppend<'a>(ffi::DBusMessageIter, &'a Message);
 
