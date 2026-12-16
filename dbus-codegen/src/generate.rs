@@ -68,6 +68,10 @@ mod types;
 
 mod write;
 
+mod names;
+
+pub use names::{interface_trait_name, signal_struct_name, crossroads_register_fn_name};
+
 use types::*;
 
 
@@ -92,10 +96,7 @@ pub fn generate(xmldata: &str, opts: &GenOpts) -> Result<String, Box<dyn error::
                 if curm.is_some() { Err("Start of Interface inside method")? };
                 if curintf.is_some() { Err("Start of Interface inside interface")? };
                 let n = find_attr(attributes, "name")?;
-                let mut n2 = n;
-                if let &Some(ref p) = &opts.skipprefix {
-                    if n.len() > p.len() && n.starts_with(p) { n2 = &n[p.len()..]; }
-                }
+                let n2 = names::short_name(n, opts);
                 curintf = Some(Intf { origname: n.into(), shortname: n2.into(),
                     methods: Vec::new(), signals: Vec::new(), props: Vec::new(), annotations: HashMap::new() });
             }
@@ -340,5 +341,19 @@ static FROM_DBUS: &'static str = r#"
         let s = generate(FROM_DBUS, &GenOpts { methodtype: Some("MTSync".into()), ..Default::default() }).unwrap();
         println!("{}", s);
         //assert_eq!(s, "fdjsf");
+    }
+
+    #[test]
+    fn generated_names() {
+        use super::{interface_trait_name, signal_struct_name, crossroads_register_fn_name};
+        let opts = GenOpts { methodtype: None, crossroads: true, skipprefix: Some("org.freedesktop.".into()), ..Default::default() };
+        let s = generate(FROM_DBUS, &opts).unwrap();
+        let intf = "org.freedesktop.DBus";
+        assert_eq!(interface_trait_name(intf, &opts), "DBus");
+        assert_eq!(signal_struct_name(intf, "NameOwnerChanged", &opts), "DBusNameOwnerChanged");
+        assert_eq!(crossroads_register_fn_name(intf, &opts), "register_dbus");
+        assert!(s.contains(&format!("\npub trait {} {{\n", interface_trait_name(intf, &opts))));
+        assert!(s.contains(&format!("\npub struct {} {{\n", signal_struct_name(intf, "NameOwnerChanged", &opts))));
+        assert!(s.contains(&format!("\npub fn {}<T>(", crossroads_register_fn_name(intf, &opts))));
     }
 }
