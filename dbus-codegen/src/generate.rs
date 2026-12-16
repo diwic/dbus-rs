@@ -341,4 +341,32 @@ static FROM_DBUS: &'static str = r#"
         println!("{}", s);
         //assert_eq!(s, "fdjsf");
     }
+
+    #[test]
+    fn doc_from_annotations() {
+        let xml = r#"
+<node>
+  <interface name="com.example.Doc">
+    <annotation name="org.freedesktop.DBus.Description" value="An interface."/>
+    <method name="Frob">
+      <annotation name="org.gtk.GDBus.DocString" value="First line.
+
+        Second paragraph."/>
+    </method>
+    <property name="Level" type="u" access="read">
+      <annotation name="org.freedesktop.DBus.Description" value="A property."/>
+    </property>
+    <signal name="Changed">
+      <annotation name="org.freedesktop.DBus.Description" value="A signal."/>
+      <annotation name="org.freedesktop.DBus.Deprecated" value="Do not use."/>
+    </signal>
+  </interface>
+</node>
+"#;
+        let s = generate(xml, &GenOpts { methodtype: None, ..Default::default() }).unwrap();
+        assert!(s.contains("\n/// An interface.\npub trait ComExampleDoc {\n"));
+        assert!(s.contains("    /// First line.\n    ///\n    /// Second paragraph.\n    fn frob(&self)"));
+        assert!(s.contains("    /// A property.\n    fn level(&self)"));
+        assert!(s.contains("\n/// A signal.\n#[deprecated(note = \"Do not use.\")]\n#[derive(Debug)]\npub struct ComExampleDocChanged {"));
+    }
 }

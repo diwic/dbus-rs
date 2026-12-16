@@ -8,6 +8,22 @@ enum GenContext {
     Impl,
 }
 
+/// Annotations whose value is used as documentation for the generated item.
+const DOC_ANNOTATIONS: [&str; 2] = ["org.freedesktop.DBus.Description", "org.gtk.GDBus.DocString"];
+
+fn write_doc(s: &mut String, annotations: &HashMap<String, String>, indent: &str) {
+    if let Some(doc) = DOC_ANNOTATIONS.iter().find_map(|a| annotations.get(*a)) {
+        for line in doc.trim().lines() {
+            let line = line.trim();
+            if line.is_empty() {
+                *s += &format!("{}///\n", indent);
+            } else {
+                *s += &format!("{}/// {}\n", indent, line);
+            }
+        }
+    }
+}
+
 fn make_result(success: &str, opts: &GenOpts) -> String {
     if opts.methodtype.is_some() {
         format!("Result<{}, tree::MethodErr>", success)
@@ -50,6 +66,7 @@ fn write_method_signature(s: &mut String, m: &Method, opts: &GenOpts, context: G
     } else { vec!() };
 
     if context == GenContext::Trait {
+        write_doc(s, &m.annotations, "    ");
         m.annotations.get("org.freedesktop.DBus.Deprecated").iter().for_each(|v| {
             *s += &format!("    #[deprecated(note = \"{}\")]\n", v);
         });
@@ -79,6 +96,7 @@ fn write_method_signature(s: &mut String, m: &Method, opts: &GenOpts, context: G
 
 fn write_prop_signature(s: &mut String, p: &Prop, opts: &GenOpts, context: GenContext, set: bool) -> Result<(), Box<dyn error::Error>> {
     if context == GenContext::Trait {
+        write_doc(s, &p.annotations, "    ");
         p.annotations.get("org.freedesktop.DBus.Deprecated").iter().for_each(|v| {
             *s += &format!("    #[deprecated(note = \"{}\")]\n", v);
         });
@@ -101,11 +119,13 @@ pub (super) fn intf_name(s: &mut String, i: &Intf) -> Result<(), Box<dyn error::
 
 pub (super) fn intf(s: &mut String, i: &Intf, opts: &GenOpts) -> Result<(), Box<dyn error::Error>> {
 
+    *s += "\n";
+    write_doc(s, &i.annotations, "");
     i.annotations.get("org.freedesktop.DBus.Deprecated").iter().for_each(|v| {
-        *s += &format!("\n#[deprecated(note = \"{}\")]", v);
+        *s += &format!("#[deprecated(note = \"{}\")]\n", v);
     });
     let iname = make_camel(&i.shortname);
-    *s += &format!("\npub trait {} {{\n", iname);
+    *s += &format!("pub trait {} {{\n", iname);
     for m in &i.methods {
         write_method_signature(s, &m, opts, GenContext::Trait)?;
         *s += ";\n";
@@ -127,10 +147,12 @@ pub (super) fn intf(s: &mut String, i: &Intf, opts: &GenOpts) -> Result<(), Box<
 
 fn write_signal(s: &mut String, i: &Intf, ss: &Signal) -> Result<(), Box<dyn error::Error>> {
     let structname = format!("{}{}", make_camel(&i.shortname), make_camel(&ss.name));
+    *s += "\n";
+    write_doc(s, &ss.annotations, "");
     ss.annotations.get("org.freedesktop.DBus.Deprecated").iter().for_each(|v| {
-        *s += &format!("\n#[deprecated(note = \"{}\")]", v);
+        *s += &format!("#[deprecated(note = \"{}\")]\n", v);
     });
-    *s += "\n#[derive(Debug)]\n";
+    *s += "#[derive(Debug)]\n";
     *s += &format!("pub struct {} {{\n", structname);
     for a in ss.args.iter() {
         *s += &format!("    pub {}: {},\n", a.varname(), a.typename(false)?.0);
