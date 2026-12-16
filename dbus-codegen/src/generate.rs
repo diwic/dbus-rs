@@ -341,4 +341,51 @@ static FROM_DBUS: &'static str = r#"
         println!("{}", s);
         //assert_eq!(s, "fdjsf");
     }
+
+    #[test]
+    fn deprecated_annotation() {
+        let xml = r#"
+<node>
+  <interface name="com.example.Old">
+    <annotation name="org.freedesktop.DBus.Deprecated" value="true"/>
+    <method name="Kept">
+      <annotation name="org.freedesktop.DBus.Deprecated" value="false"/>
+    </method>
+    <method name="Gone">
+      <annotation name="org.freedesktop.DBus.Deprecated" value="true"/>
+    </method>
+    <property name="Level" type="u" access="read">
+      <annotation name="org.freedesktop.DBus.Deprecated" value="Use Gone instead"/>
+    </property>
+    <signal name="Changed">
+      <annotation name="org.freedesktop.DBus.Deprecated" value="false"/>
+    </signal>
+    <signal name="Removed">
+      <annotation name="org.freedesktop.DBus.Deprecated" value="true"/>
+    </signal>
+  </interface>
+  <interface name="com.example.Current">
+    <method name="Frob"/>
+  </interface>
+</node>
+"#;
+        let s = generate(xml, &GenOpts { methodtype: None, ..Default::default() }).unwrap();
+        assert!(s.contains("\n#[deprecated]\npub trait ComExampleOld {\n"));
+        assert!(s.contains("pub trait ComExampleOld {\n    fn kept(&self)"));
+        assert!(s.contains("    #[deprecated]\n    fn gone(&self)"));
+        assert!(s.contains("    #[deprecated(note = \"Use Gone instead\")]\n    fn level(&self)"));
+        assert!(s.contains("\n\n#[derive(Debug)]\npub struct ComExampleOldChanged {"));
+        assert!(!s.contains("note = \"true\"") && !s.contains("note = \"false\""));
+
+        // Generated code using deprecated items allows it, and only this code
+        assert!(s.contains("#[allow(deprecated)]\nimpl arg::AppendAll for ComExampleOldRemoved {"));
+        assert!(s.contains("#[allow(deprecated)]\nimpl arg::ReadAll for ComExampleOldRemoved {"));
+        assert!(s.contains("#[allow(deprecated)]\nimpl dbus::message::SignalArgs for ComExampleOldRemoved {"));
+        assert!(s.contains("\n\nimpl arg::AppendAll for ComExampleOldChanged {"));
+        assert!(s.contains("#[allow(deprecated)]\nimpl<'a, T: blocking::BlockingSender, C: ::std::ops::Deref<Target=T>> ComExampleOld for"));
+        assert!(s.contains("\n\nimpl<'a, T: blocking::BlockingSender, C: ::std::ops::Deref<Target=T>> ComExampleCurrent for"));
+        let s = generate(xml, &GenOpts { methodtype: None, crossroads: true, ..Default::default() }).unwrap();
+        assert!(s.contains("\n#[allow(deprecated)]\npub fn register_com_example_old<T>("));
+        assert!(s.contains("\n\npub fn register_com_example_current<T>("));
+    }
 }
