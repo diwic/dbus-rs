@@ -1,6 +1,8 @@
 use std::error;
 use std::collections::HashMap;
 
+use super::names::make_snake;
+
 pub (super) struct Arg {
     pub name: String,
     pub typ: String,
@@ -40,118 +42,6 @@ pub (super) struct Intf {
     pub props: Vec<Prop>,
     pub signals: Vec<Signal>,
     pub annotations: HashMap<String, String>,
-}
-
-const RUST_KEYWORDS: [&str; 57] = [
-    "as",
-    "break",
-    "const",
-    "continue",
-    "crate",
-    "dyn",
-    "else",
-    "enum",
-    "extern",
-    "false",
-    "fn",
-    "for",
-    "if",
-    "impl",
-    "in",
-    "let",
-    "loop",
-    "match",
-    "mod",
-    "move",
-    "mut",
-    "pub",
-    "ref",
-    "return",
-    "Self",
-    "self",
-    "static",
-    "struct",
-    "super",
-    "trait",
-    "true",
-    "type",
-    "union",
-    "unsafe",
-    "use",
-    "where",
-    "while",
-
-    "abstract",
-    "alignof",
-    "async",
-    "await",
-    "become",
-    "box",
-    "do",
-    "final",
-    "macro",
-    "offsetof",
-    "override",
-    "priv",
-    "proc",
-    "pure",
-    "sizeof",
-    "try",
-    "typeof",
-    "unsized",
-    "virtual",
-    "yield",
-];
-
-
-pub (super) fn make_camel(s: &str) -> String {
-    let mut ucase = true;
-    let mut r: String = s.chars().filter_map(|c| match c {
-        'a'..='z' | 'A'..='Z' | '0'..='9' => {
-            let cc = if ucase { c.to_uppercase().next() } else { Some(c) };
-            ucase = false;
-            cc
-        }
-        _ => { ucase = true; None }
-    }).collect();
-    if RUST_KEYWORDS.iter().any(|i| i == &r) { r.push('_') };
-    r
-}
-
-
-pub (super) fn make_snake(s: &str, keyword_check: bool) -> String {
-    let mut lcase = false;
-    let mut r = String::new();
-    for c in s.chars() {
-        match c {
-             'a'..='z' | '0'..='9' => {
-                  r.push(c);
-                  lcase = true;
-             }
-             'A'..='Z' => {
-                  if lcase { r.push('_'); }
-                  lcase = false;
-                  r.push(c.to_lowercase().next().unwrap());
-             }
-             _ => {
-                  if lcase { r.push('_'); }
-                  lcase = false;
-             }
-        }
-    }
-    if r.len() < 2 { r.push('_'); } // Don't interfere with variable names like 'm' and 'i'
-    if keyword_check && RUST_KEYWORDS.iter().any(|i| i == &r) { r.push('_') };
-    r
-}
-
-pub (super) fn make_fn_name(intf: &Intf, name: &str) -> String {
-    let mut r = make_snake(name, true);
-    loop {
-        if intf.methods.iter().any(|x| x.fn_name == r) ||
-            intf.props.iter().any(|x| x.get_fn_name == r || x.set_fn_name == r) {
-            r.push('_');
-        } else { return r };
-    }
 }
 
 pub (super) struct GenVars {

@@ -68,6 +68,10 @@ mod types;
 
 mod write;
 
+mod names;
+
+pub use names::{interface_trait_name, signal_struct_name, crossroads_register_fn_name};
+
 use types::*;
 
 
@@ -92,10 +96,7 @@ pub fn generate(xmldata: &str, opts: &GenOpts) -> Result<String, Box<dyn error::
                 if curm.is_some() { Err("Start of Interface inside method")? };
                 if curintf.is_some() { Err("Start of Interface inside interface")? };
                 let n = find_attr(attributes, "name")?;
-                let mut n2 = n;
-                if let &Some(ref p) = &opts.skipprefix {
-                    if n.len() > p.len() && n.starts_with(p) { n2 = &n[p.len()..]; }
-                }
+                let n2 = names::short_name(n, opts);
                 curintf = Some(Intf { origname: n.into(), shortname: n2.into(),
                     methods: Vec::new(), signals: Vec::new(), props: Vec::new(), annotations: HashMap::new() });
             }
@@ -130,7 +131,7 @@ pub fn generate(xmldata: &str, opts: &GenOpts) -> Result<String, Box<dyn error::
                 if curm.is_some() { Err("Start of method inside method")? };
                 if curintf.is_none() { Err("Start of method outside interface")? };
                 let name = find_attr(attributes, "name")?;
-                curm = Some(Method { name: name.into(), fn_name: make_fn_name(curintf.as_ref().unwrap(), name),
+                curm = Some(Method { name: name.into(), fn_name: names::make_fn_name(curintf.as_ref().unwrap(), name),
                     iargs: Vec::new(), oargs: Vec::new(), annotations: HashMap::new() });
             }
             XmlEvent::EndElement { ref name } if &name.local_name == "method" => {
@@ -154,8 +155,8 @@ pub fn generate(xmldata: &str, opts: &GenOpts) -> Result<String, Box<dyn error::
                 if curprop.is_some() { Err("Start of property inside property")? };
                 if curintf.is_none() { Err("Start of property outside interface")? };
                 let name = find_attr(attributes, "name")?;
-                let get_fn_name = make_fn_name(curintf.as_ref().unwrap(), name);
-                let set_fn_name = make_fn_name(curintf.as_ref().unwrap(), &format!("Set{}", name));
+                let get_fn_name = names::make_fn_name(curintf.as_ref().unwrap(), name);
+                let set_fn_name = names::make_fn_name(curintf.as_ref().unwrap(), &format!("Set{}", name));
                 curprop = Some(Prop {
                     name: name.into(),
                     typ: find_attr(attributes, "type")?.into(),
@@ -408,5 +409,19 @@ static FROM_DBUS: &'static str = r#"
         let s = generate(xml, &GenOpts { methodtype: None, crossroads: true, ..Default::default() }).unwrap();
         assert!(s.contains("\n#[allow(deprecated)]\npub fn register_com_example_old<T>("));
         assert!(s.contains("\n\npub fn register_com_example_current<T>("));
+    }
+
+    #[test]
+    fn generated_names() {
+        use super::{interface_trait_name, signal_struct_name, crossroads_register_fn_name};
+        let opts = GenOpts { methodtype: None, crossroads: true, skipprefix: Some("org.freedesktop.".into()), ..Default::default() };
+        let s = generate(FROM_DBUS, &opts).unwrap();
+        let intf = "org.freedesktop.DBus";
+        assert_eq!(interface_trait_name(intf, &opts), "DBus");
+        assert_eq!(signal_struct_name(intf, "NameOwnerChanged", &opts), "DBusNameOwnerChanged");
+        assert_eq!(crossroads_register_fn_name(intf, &opts), "register_dbus");
+        assert!(s.contains(&format!("\npub trait {} {{\n", interface_trait_name(intf, &opts))));
+        assert!(s.contains(&format!("\npub struct {} {{\n", signal_struct_name(intf, "NameOwnerChanged", &opts))));
+        assert!(s.contains(&format!("\npub fn {}<T>(", crossroads_register_fn_name(intf, &opts))));
     }
 }
