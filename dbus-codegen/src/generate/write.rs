@@ -329,7 +329,8 @@ where T: {} + Send + 'static
             cr_types(&z.args)?, z.name, cr_strs(&z.args), cr_anno(&z.annotations, "            ", "", false));
     }
     for m in &i.methods {
-        let ivars = m.iargs.iter().fold(String::new(), |mut ss, arg| { ss += &format!("{},", arg.name); ss });
+        // The D-Bus names are given to `b.method` by `cr_strs`, but the variables need valid Rust names
+        let ivars = m.iargs.iter().fold(String::new(), |mut ss, arg| { ss += &format!("{},", arg.varname()); ss });
 
         *s += &format!("        b.method(\"{}\", ({}), ({}), |_, t: &mut T, ({})| {{\n",
             m.name, cr_strs(&m.iargs), cr_strs(&m.oargs), ivars);
