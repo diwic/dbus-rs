@@ -341,4 +341,25 @@ static FROM_DBUS: &'static str = r#"
         println!("{}", s);
         //assert_eq!(s, "fdjsf");
     }
+
+    #[test]
+    fn crossroads_argument_names() {
+        let xml = r#"
+<node>
+  <interface name="com.example.Args">
+    <method name="Frob">
+      <arg name="inputValue" type="s" direction="in"/>
+      <arg name="type" type="u" direction="in"/>
+      <arg type="b" direction="in"/>
+    </method>
+  </interface>
+</node>
+"#;
+        let s = generate(xml, &GenOpts { methodtype: None, crossroads: true, ..Default::default() }).unwrap();
+        // The trait and the closure use the same valid Rust names
+        assert!(s.contains("fn frob(&mut self, input_value: String, type_: u32, arg2: bool)"));
+        assert!(s.contains("|_, t: &mut T, (input_value,type_,arg2,)| {\n            t.frob(input_value,type_,arg2,)\n"));
+        // The names published on D-Bus are unchanged
+        assert!(s.contains("b.method(\"Frob\", (\"inputValue\",\"type\",\"\",), (),"));
+    }
 }
