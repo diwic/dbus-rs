@@ -104,7 +104,7 @@ pub (super) fn intf(s: &mut String, i: &Intf, opts: &GenOpts) -> Result<(), Box<
     i.annotations.get("org.freedesktop.DBus.Deprecated").iter().for_each(|v| {
         *s += &format!("\n#[deprecated(note = \"{}\")]", v);
     });
-    let iname = make_camel(&i.shortname);
+    let iname = names::trait_name(&i.shortname);
     *s += &format!("\npub trait {} {{\n", iname);
     for m in &i.methods {
         write_method_signature(s, &m, opts, GenContext::Trait)?;
@@ -126,7 +126,7 @@ pub (super) fn intf(s: &mut String, i: &Intf, opts: &GenOpts) -> Result<(), Box<
 
 
 fn write_signal(s: &mut String, i: &Intf, ss: &Signal) -> Result<(), Box<dyn error::Error>> {
-    let structname = format!("{}{}", make_camel(&i.shortname), make_camel(&ss.name));
+    let structname = names::signal_struct(&i.shortname, &ss.name);
     ss.annotations.get("org.freedesktop.DBus.Deprecated").iter().for_each(|v| {
         *s += &format!("\n#[deprecated(note = \"{}\")]", v);
     });
@@ -216,7 +216,7 @@ fn write_server_access(s: &mut String, i: &Intf, saccess: ServerAccess, minfo_is
             *s += "        let d = dd.as_ref();\n";
         },
         ServerAccess::RefClosure => *s += &format!("        let d = fclone({}minfo);\n", z),
-        ServerAccess::MethodInfo => *s += &format!("        let d: &dyn {} = {}minfo;\n", make_camel(&i.shortname), z),
+        ServerAccess::MethodInfo => *s += &format!("        let d: &dyn {} = {}minfo;\n", names::trait_name(&i.shortname), z),
     }
 }
 
@@ -229,14 +229,14 @@ pub (super) fn intf_client(s: &mut String, i: &Intf, opts: &GenOpts) -> Result<(
 
     if module == "nonblock" {
         *s += &format!("\nimpl<'a, T: nonblock::NonblockReply, C: ::std::ops::Deref<Target=T>> {} for {}::{}<'a, C> {{\n",
-            make_camel(&i.shortname), module, proxy);
+            names::trait_name(&i.shortname), module, proxy);
     } else if module == "blocking" {
         *s += &format!("\nimpl<'a, T: blocking::BlockingSender, C: ::std::ops::Deref<Target=T>> {} for {}::{}<'a, C> {{\n",
-            make_camel(&i.shortname), module, proxy);
+            names::trait_name(&i.shortname), module, proxy);
     } else {
         assert_eq!(module, "ffidisp");
         *s += &format!("\nimpl<'a, C: ::std::ops::Deref<Target=ffidisp::Connection>> {} for ffidisp::ConnPath<'a, C> {{\n",
-            make_camel(&i.shortname));
+            names::trait_name(&i.shortname));
     }
     for m in &i.methods {
         *s += "\n";
@@ -318,11 +318,11 @@ fn cr_anno(a: &HashMap<String, String>, prefix: &str, suffix: &str, is_prop: boo
 
 pub (super) fn intf_cr(s: &mut String, i: &Intf) -> Result<(), Box<dyn error::Error>> {
     *s += &format!(r#"
-pub fn register_{}<T>(cr: &mut crossroads::Crossroads) -> crossroads::IfaceToken<T>
+pub fn {}<T>(cr: &mut crossroads::Crossroads) -> crossroads::IfaceToken<T>
 where T: {} + Send + 'static
 {{
     cr.register("{}", |b| {{
-"#, make_snake(&i.shortname, false), make_camel(&i.shortname), i.origname);
+"#, names::register_fn(&i.shortname), names::trait_name(&i.shortname), i.origname);
     *s += &cr_anno(&i.annotations, "        b", ";\n", false);
     for z in &i.signals {
         *s += &format!("        b.signal::<({}), _>(\"{}\", ({})){};\n",
@@ -382,11 +382,11 @@ pub (super) fn intf_tree(s: &mut String, i: &Intf, mtype: &str, saccess: ServerA
     };
     match saccess {
         ServerAccess::RefClosure => {
-            wheres.push(format!("T: {}", make_camel(&i.shortname)));
+            wheres.push(format!("T: {}", names::trait_name(&i.shortname)));
             wheres.push(format!("F: 'static + for <'z> Fn(& 'z tree::MethodInfo<tree::{}<D>, D>) -> & 'z T", mtype));
         },
         ServerAccess::AsRefClosure => {
-            wheres.push(format!("T: AsRef<dyn {}>", make_camel(&i.shortname)));
+            wheres.push(format!("T: AsRef<dyn {}>", names::trait_name(&i.shortname)));
             wheres.push(format!("F: 'static + Fn(&tree::MethodInfo<tree::{}<D>, D>) -> T", mtype));
         },
         ServerAccess::MethodInfo => {},
