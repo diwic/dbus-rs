@@ -8,6 +8,36 @@ enum GenContext {
     Impl,
 }
 
+/// Returns the attribute matching the `org.freedesktop.DBus.Deprecated` annotation, if any.
+///
+/// The D-Bus specification defines the value of this annotation as a boolean: "true" gives a plain
+/// `#[deprecated]` and "false" gives nothing. Any other value is kept as the deprecation note, as before.
+fn deprecated_attr(annotations: &HashMap<String, String>) -> Option<String> {
+    match annotations.get("org.freedesktop.DBus.Deprecated").map(|v| v.as_str()) {
+        None | Some("false") => None,
+        Some("true") => Some("#[deprecated]".into()),
+        Some(note) => Some(format!("#[deprecated(note = \"{}\")]", note)),
+    }
+}
+
+/// Returns whether the annotations mark an item as deprecated.
+fn is_deprecated(annotations: &HashMap<String, String>) -> bool {
+    deprecated_attr(annotations).is_some()
+}
+
+/// Attribute put on generated code which only implements or registers deprecated items, so that it does not
+/// produce warnings in the crate including the generated code. Empty if nothing is deprecated.
+fn allow_deprecated(deprecated: bool) -> &'static str {
+    if deprecated { "#[allow(deprecated)]\n" } else { "" }
+}
+
+/// Returns whether the trait of the interface, or one of its methods, is deprecated.
+fn intf_uses_deprecated(i: &Intf) -> bool {
+    is_deprecated(&i.annotations)
+        || i.methods.iter().any(|m| is_deprecated(&m.annotations))
+        || i.props.iter().any(|p| is_deprecated(&p.annotations))
+}
+
 fn make_result(success: &str, opts: &GenOpts) -> String {
     if opts.methodtype.is_some() {
         format!("Result<{}, tree::MethodErr>", success)
@@ -50,8 +80,8 @@ fn write_method_signature(s: &mut String, m: &Method, opts: &GenOpts, context: G
     } else { vec!() };
 
     if context == GenContext::Trait {
-        m.annotations.get("org.freedesktop.DBus.Deprecated").iter().for_each(|v| {
-            *s += &format!("    #[deprecated(note = \"{}\")]\n", v);
+        deprecated_attr(&m.annotations).iter().for_each(|a| {
+            *s += &format!("    {}\n", a);
         });
     }
     *s += &format!("    fn {}{}(&{}self", m.fn_name,
@@ -79,8 +109,8 @@ fn write_method_signature(s: &mut String, m: &Method, opts: &GenOpts, context: G
 
 fn write_prop_signature(s: &mut String, p: &Prop, opts: &GenOpts, context: GenContext, set: bool) -> Result<(), Box<dyn error::Error>> {
     if context == GenContext::Trait {
-        p.annotations.get("org.freedesktop.DBus.Deprecated").iter().for_each(|v| {
-            *s += &format!("    #[deprecated(note = \"{}\")]\n", v);
+        deprecated_attr(&p.annotations).iter().for_each(|a| {
+            *s += &format!("    {}\n", a);
         });
     }
     if set {
@@ -101,8 +131,8 @@ pub (super) fn intf_name(s: &mut String, i: &Intf) -> Result<(), Box<dyn error::
 
 pub (super) fn intf(s: &mut String, i: &Intf, opts: &GenOpts) -> Result<(), Box<dyn error::Error>> {
 
-    i.annotations.get("org.freedesktop.DBus.Deprecated").iter().for_each(|v| {
-        *s += &format!("\n#[deprecated(note = \"{}\")]", v);
+    deprecated_attr(&i.annotations).iter().for_each(|a| {
+        *s += &format!("\n{}", a);
     });
     let iname = make_camel(&i.shortname);
     *s += &format!("\npub trait {} {{\n", iname);
@@ -127,8 +157,8 @@ pub (super) fn intf(s: &mut String, i: &Intf, opts: &GenOpts) -> Result<(), Box<
 
 fn write_signal(s: &mut String, i: &Intf, ss: &Signal) -> Result<(), Box<dyn error::Error>> {
     let structname = format!("{}{}", make_camel(&i.shortname), make_camel(&ss.name));
-    ss.annotations.get("org.freedesktop.DBus.Deprecated").iter().for_each(|v| {
-        *s += &format!("\n#[deprecated(note = \"{}\")]", v);
+    deprecated_attr(&ss.annotations).iter().for_each(|a| {
+        *s += &format!("\n{}", a);
     });
     *s += "\n#[derive(Debug)]\n";
     *s += &format!("pub struct {} {{\n", structname);
@@ -137,7 +167,8 @@ fn write_signal(s: &mut String, i: &Intf, ss: &Signal) -> Result<(), Box<dyn err
     }
     *s += "}\n\n";
 
-    *s += &format!("impl arg::AppendAll for {} {{\n", structname);
+    let allow = allow_deprecated(is_deprecated(&ss.annotations));
+    *s += &format!("{}impl arg::AppendAll for {} {{\n", allow, structname);
     *s += &format!("    fn append(&self, {}: &mut arg::IterAppend) {{\n", if ss.args.len() > 0 {"i"} else {"_"});
     for a in ss.args.iter() {
         *s += &format!("        arg::RefArg::append(&self.{}, i);\n", a.varname());
@@ -145,7 +176,7 @@ fn write_signal(s: &mut String, i: &Intf, ss: &Signal) -> Result<(), Box<dyn err
     *s += "    }\n";
     *s += "}\n\n";
 
-    *s += &format!("impl arg::ReadAll for {} {{\n", structname);
+    *s += &format!("{}impl arg::ReadAll for {} {{\n", allow, structname);
     *s += &format!("    fn read({}: &mut arg::Iter) -> Result<Self, arg::TypeMismatchError> {{\n", if ss.args.len() > 0 {"i"} else {"_"});
     *s += &format!("        Ok({} {{\n", structname);
     for a in ss.args.iter() {
@@ -155,7 +186,7 @@ fn write_signal(s: &mut String, i: &Intf, ss: &Signal) -> Result<(), Box<dyn err
     *s += "    }\n";
     *s += "}\n\n";
 
-    *s += &format!("impl dbus::message::SignalArgs for {} {{\n", structname);
+    *s += &format!("{}impl dbus::message::SignalArgs for {} {{\n", allow, structname);
     *s += &format!("    const NAME: &'static str = \"{}\";\n", ss.name);
     *s += &format!("    const INTERFACE: &'static str = \"{}\";\n", i.origname);
     *s += "}\n";
@@ -227,15 +258,17 @@ pub (super) fn intf_client(s: &mut String, i: &Intf, opts: &GenOpts) -> Result<(
         ConnectionType::Nonblock => ("nonblock", "Proxy"),
     };
 
+    *s += "\n";
+    *s += allow_deprecated(intf_uses_deprecated(i));
     if module == "nonblock" {
-        *s += &format!("\nimpl<'a, T: nonblock::NonblockReply, C: ::std::ops::Deref<Target=T>> {} for {}::{}<'a, C> {{\n",
+        *s += &format!("impl<'a, T: nonblock::NonblockReply, C: ::std::ops::Deref<Target=T>> {} for {}::{}<'a, C> {{\n",
             make_camel(&i.shortname), module, proxy);
     } else if module == "blocking" {
-        *s += &format!("\nimpl<'a, T: blocking::BlockingSender, C: ::std::ops::Deref<Target=T>> {} for {}::{}<'a, C> {{\n",
+        *s += &format!("impl<'a, T: blocking::BlockingSender, C: ::std::ops::Deref<Target=T>> {} for {}::{}<'a, C> {{\n",
             make_camel(&i.shortname), module, proxy);
     } else {
         assert_eq!(module, "ffidisp");
-        *s += &format!("\nimpl<'a, C: ::std::ops::Deref<Target=ffidisp::Connection>> {} for ffidisp::ConnPath<'a, C> {{\n",
+        *s += &format!("impl<'a, C: ::std::ops::Deref<Target=ffidisp::Connection>> {} for ffidisp::ConnPath<'a, C> {{\n",
             make_camel(&i.shortname));
     }
     for m in &i.methods {
@@ -318,11 +351,11 @@ fn cr_anno(a: &HashMap<String, String>, prefix: &str, suffix: &str, is_prop: boo
 
 pub (super) fn intf_cr(s: &mut String, i: &Intf) -> Result<(), Box<dyn error::Error>> {
     *s += &format!(r#"
-pub fn register_{}<T>(cr: &mut crossroads::Crossroads) -> crossroads::IfaceToken<T>
+{}pub fn register_{}<T>(cr: &mut crossroads::Crossroads) -> crossroads::IfaceToken<T>
 where T: {} + Send + 'static
 {{
     cr.register("{}", |b| {{
-"#, make_snake(&i.shortname, false), make_camel(&i.shortname), i.origname);
+"#, allow_deprecated(intf_uses_deprecated(i)), make_snake(&i.shortname, false), make_camel(&i.shortname), i.origname);
     *s += &cr_anno(&i.annotations, "        b", ";\n", false);
     for z in &i.signals {
         *s += &format!("        b.signal::<({}), _>(\"{}\", ({})){};\n",
@@ -367,8 +400,8 @@ pub (super) fn intf_tree(s: &mut String, i: &Intf, mtype: &str, saccess: ServerA
 
     let treem: String = if hasm { "M".into() } else { format!("tree::{}<D>", mtype) };
 
-    *s += &format!("\npub fn {}_server<{}{}D>(factory: &tree::Factory<{}, D>, data: D::Interface{}) -> tree::Interface<{}, D>\n",
-        make_snake(&i.shortname, false), if hasf {"F, T, "} else {""}, if hasm {"M, "} else {""}, treem, if hasf {", f: F"} else {""}, treem);
+    *s += &format!("\n{}pub fn {}_server<{}{}D>(factory: &tree::Factory<{}, D>, data: D::Interface{}) -> tree::Interface<{}, D>\n",
+        allow_deprecated(intf_uses_deprecated(i)), make_snake(&i.shortname, false), if hasf {"F, T, "} else {""}, if hasm {"M, "} else {""}, treem, if hasf {", f: F"} else {""}, treem);
 
     let mut wheres: Vec<String> = vec!["D: tree::DataType".into(), "D::Method: Default".into()];
     if i.props.len() > 0 {
