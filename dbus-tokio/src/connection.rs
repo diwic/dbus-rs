@@ -245,11 +245,11 @@ pub fn from_channel<C: From<Channel> + NonblockReply>(mut channel: Channel) -> R
     channel.set_watch_enabled(true);
     let watch = channel.watch();
     let watch_fd = watch.fd;
-    // TODO: figure out if there's a reason in tokio that there can't be an Interest::NONE
-    let mut interest = tokio::io::Interest::READABLE;
-    if watch.write {
-        interest |= tokio::io::Interest::WRITABLE;
-    }
+    // libdbus only enables its write watch while it has messages waiting to be sent, which is not the case
+    // when the connection is created, and the interest is not updated afterwards. The task must still be woken
+    // up when a message larger than the socket buffer can be written further. As tokio is edge-triggered,
+    // the writable interest does not wake up the task again while the socket stays writable.
+    let interest = tokio::io::Interest::READABLE | tokio::io::Interest::WRITABLE;
 
     let mut conn = C::from(channel);
     conn.set_timeout_maker(Some(make_timeout));
@@ -264,15 +264,12 @@ pub fn from_channel<C: From<Channel> + NonblockReply>(mut channel: Channel) -> R
                 &mut *wake_status,
                 WakeStatus::Waiting { ready: true }
             );
-            match prev_status {
-                WakeStatus::Polled { waker } => {
-                    waker.wake();
-                    Ok(())
-                }
-                WakeStatus::Waiting { .. } => {
-                    Err(())
-                }
+            // If the resource is not waiting for a wake-up, because it has not been polled yet or has already
+            // been woken up, the status set above makes its next poll flush the outgoing messages.
+            if let WakeStatus::Polled { waker } = prev_status {
+                waker.wake();
             }
+            Ok(())
         }
     })));
 
@@ -364,6 +361,22 @@ async fn timeout() {
     let e: Result<(), _> = proxy.method_call("com.example.dbusrs.tokiotest", "Whatever", ()).await;
     let e = e.unwrap_err();
     assert_eq!(e.name(), Some("org.freedesktop.DBus.Error.Timeout"));
+}
+
+#[tokio::test]
+async fn large_message_sent() {
+    use std::time::Duration;
+
+    let (res, conn) = new_session_sync().unwrap();
+    tokio::spawn(async move { panic!("{}", res.await);});
+
+    // Larger than the send buffer of the socket, so that it cannot be written at once
+    let payload = vec![0u8; 4 * 1024 * 1024];
+    let proxy = dbus::nonblock::Proxy::new("com.example.dbusrs.tokiomissing", "/", Duration::from_secs(5), conn);
+    let e: Result<(), _> = proxy.method_call("com.example.dbusrs.tokiomissing", "Whatever", (payload,)).await;
+    // The bus only answers once it has read the whole message
+    let e = e.unwrap_err();
+    assert_eq!(e.name(), Some("org.freedesktop.DBus.Error.ServiceUnknown"));
 }
 
 #[tokio::test]
