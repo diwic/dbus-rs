@@ -1,6 +1,4 @@
-mod generate;
-
-use crate::generate::{ServerAccess, ConnectionType};
+use dbus_codegen::{ServerAccess, ConnectionType};
 
 #[cfg(feature = "dbus")]
 mod connect_to_dbus {
@@ -115,7 +113,7 @@ Defaults to 'RefClosure'."))
 
     let interfaces = matches.get_one::<String>("interfaces").map(|s| s.split(",").map(|e| e.trim().to_owned()).collect());
 
-    let opts = generate::GenOpts {
+    let opts = dbus_codegen::GenOpts {
         methodtype: mtype.map(|x| x.into()),
         dbuscrate: dbuscrate.into(),
         skipprefix: matches.get_one::<String>("skipprefix").map(|x| x.into()),
@@ -136,6 +134,6 @@ Defaults to 'RefClosure'."))
         None => Box::new(std::io::stdout()),
     };
 
-    h.write(generate::generate(&s, &opts).unwrap().as_bytes()).unwrap();
+    h.write(dbus_codegen::generate(&s, &opts).unwrap().as_bytes()).unwrap();
     h.flush().unwrap();
 }
